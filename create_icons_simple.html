@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>一鍵生成圖標</title>
+</head>
+<body>
+    <h1>正在自動生成圖標...</h1>
+    <p>請稍候，圖標將自動下載。</p>
+    <div id="status"></div>
+
+    <script>
+        function drawIcon(ctx, size) {
+            // 背景漸變
+            const gradient = ctx.createLinearGradient(0, 0, size, size);
+            gradient.addColorStop(0, '#667EEA');
+            gradient.addColorStop(1, '#764BA2');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, size, size);
+
+            // 繪製甘特圖圖標
+            ctx.fillStyle = 'white';
+            const barHeight = size * 0.15;
+            const margin = size * 0.2;
+
+            ctx.fillRect(margin, margin, size * 0.4, barHeight);
+            ctx.fillRect(margin, margin + barHeight * 1.5, size * 0.5, barHeight);
+            ctx.fillRect(margin, margin + barHeight * 3, size * 0.3, barHeight);
+        }
+
+        function generateIcon(size) {
+            return new Promise((resolve) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+                drawIcon(ctx, size);
+
+                canvas.toBlob(blob => {
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `icon${size}.png`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    resolve();
+                });
+            });
+        }
+
+        async function generateAll() {
+            const status = document.getElementById('status');
+
+            try {
+                status.innerHTML += '<p>正在生成 icon16.png...</p>';
+                await generateIcon(16);
+                await new Promise(r => setTimeout(r, 500));
+
+                status.innerHTML += '<p>正在生成 icon48.png...</p>';
+                await generateIcon(48);
+                await new Promise(r => setTimeout(r, 500));
+
+                status.innerHTML += '<p>正在生成 icon128.png...</p>';
+                await generateIcon(128);
+                await new Promise(r => setTimeout(r, 500));
+
+                status.innerHTML += '<h2 style="color: green;">✓ 完成！所有圖標已下載。</h2>';
+                status.innerHTML += '<p>請將下載的 3 個圖標文件移動到 icons 目錄中。</p>';
+                status.innerHTML += '<p><strong>下一步：</strong>前往 chrome://extensions/ 載入擴充套件</p>';
+            } catch (e) {
+                status.innerHTML += '<p style="color: red;">錯誤：' + e.message + '</p>';
+            }
+        }
+
+        // 自動執行
+        window.addEventListener('load', generateAll);
+    </script>
+</body>
+</html>
