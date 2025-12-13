@@ -1,5 +1,29 @@
 // Popup.js - 彈出窗口邏輯
 
+// 載入顏色設定
+function loadColorSettings() {
+    chrome.storage.local.get(['colorSettings'], (result) => {
+        if (result.colorSettings) {
+            const colors = result.colorSettings;
+            const root = document.documentElement;
+
+            if (colors.headerBgStart) root.style.setProperty('--header-bg-start', colors.headerBgStart);
+            if (colors.headerBgEnd) root.style.setProperty('--header-bg-end', colors.headerBgEnd);
+            if (colors.headerText) root.style.setProperty('--header-text', colors.headerText);
+            if (colors.btnPrimaryBg) root.style.setProperty('--btn-primary-bg', colors.btnPrimaryBg);
+            // 使用按鈕文字顏色，若無則使用 primaryDark 作為後備
+            if (colors.btnPrimaryText) {
+                root.style.setProperty('--btn-primary-text', colors.btnPrimaryText);
+            } else if (colors.primaryDark) {
+                root.style.setProperty('--btn-primary-text', colors.primaryDark);
+            }
+        }
+    });
+}
+
+// 初始化時載入顏色設定
+loadColorSettings();
+
 // 顯示當前日期
 function updateCurrentDate() {
     const dateElement = document.getElementById('currentDate');
@@ -181,6 +205,7 @@ function setupQuickAdd() {
     const saveTaskBtn = document.getElementById('saveTaskBtn');
     const cancelTaskBtn = document.getElementById('cancelTaskBtn');
     const taskNameInput = document.getElementById('taskName');
+    const taskNotesInput = document.getElementById('taskNotes');
     const taskStartDateInput = document.getElementById('taskStartDate');
     const taskStartHour = document.getElementById('taskStartHour');
     const taskStartMinute = document.getElementById('taskStartMinute');
@@ -213,6 +238,7 @@ function setupQuickAdd() {
     cancelTaskBtn.addEventListener('click', () => {
         quickAddForm.classList.remove('show');
         taskNameInput.value = '';
+        taskNotesInput.value = '';
         const resetHour12 = to12Hour(now.getHours());
         const resetMinute = Math.floor(now.getMinutes() / 15) * 15;
         taskStartDateInput.value = today;
@@ -260,7 +286,7 @@ function setupQuickAdd() {
             return;
         }
 
-        // 保存任務
+        // 儲存任務
         chrome.storage.local.get(['projects', 'currentProjectId'], (result) => {
             const projects = result.projects || [];
             const currentProjectId = result.currentProjectId;
@@ -285,6 +311,7 @@ function setupQuickAdd() {
                 endTime: endTime24,
                 status: 'not-started',
                 priority: 'medium',
+                notes: taskNotesInput.value.trim(),
                 order: targetProject.tasks ? targetProject.tasks.length : 0
             };
 
@@ -296,6 +323,7 @@ function setupQuickAdd() {
 
             chrome.storage.local.set({ projects }, () => {
                 taskNameInput.value = '';
+                taskNotesInput.value = '';
                 const resetHour12 = to12Hour(now.getHours());
                 const resetMinute = Math.floor(now.getMinutes() / 15) * 15;
                 taskStartDateInput.value = today;
@@ -313,7 +341,7 @@ function setupQuickAdd() {
         });
     });
 
-    // Enter 鍵保存
+    // Enter 鍵儲存
     taskNameInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
             saveTaskBtn.click();

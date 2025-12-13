@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>甘特圖排程表</title>
     <style>
+        /* CSS 變數系統 */
+        :root {
+            --header-bg-start: #F9DFDF;
+            --header-bg-end: #F5AFAF;
+            --header-text: #4A2C2A;
+            --btn-primary-bg: #FFFFFF;
+            --btn-primary-text: #4A2C2A;
+        }
+
         * {
             margin: 0;
             padding: 0;
@@ -20,8 +29,8 @@
         }
 
         .header {
-            background: linear-gradient(135deg, #F9DFDF 0%, #F5AFAF 100%);
-            color: #4A2C2A;
+            background: linear-gradient(135deg, var(--header-bg-start) 0%, var(--header-bg-end) 100%);
+            color: var(--header-text);
             padding: 20px;
             text-align: center;
         }
@@ -148,8 +157,8 @@
         }
 
         .btn-primary {
-            background: linear-gradient(135deg, #F9DFDF 0%, #F5AFAF 100%);
-            color: #4A2C2A;
+            background: var(--btn-primary-bg);
+            color: var(--btn-primary-text);
             font-weight: 600;
         }
 
@@ -401,8 +410,14 @@
                     </select>
                 </div>
             </div>
+            <div class="form-group">
+                <label>備註</label>
+                <textarea id="taskNotes" placeholder="輸入任務備註..." maxlength="500"
+                          style="width: 100%; padding: 8px; border: 1px solid #D1D5DB; border-radius: 6px;
+                                 font-size: 13px; resize: vertical; min-height: 60px; font-family: inherit;"></textarea>
+            </div>
             <div class="form-actions">
-                <button class="btn-small btn-primary" id="saveTaskBtn">保存</button>
+                <button class="btn-small btn-primary" id="saveTaskBtn">儲存</button>
                 <button class="btn-small btn-secondary" id="cancelTaskBtn">取消</button>
             </div>
         </div>

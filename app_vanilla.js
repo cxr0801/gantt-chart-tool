@@ -16,8 +16,57 @@ class GanttApp {
 
     async init() {
         await this.loadData();
+        await this.loadColorSettings();
         this.render();
         this.attachEventListeners();
+    }
+
+    // ===== 顏色設定管理 =====
+    async loadColorSettings() {
+        return new Promise((resolve) => {
+            chrome.storage.local.get(['colorSettings'], (result) => {
+                if (result.colorSettings) {
+                    this.applyColorSettings(result.colorSettings);
+                }
+                resolve();
+            });
+        });
+    }
+
+    applyColorSettings(colors) {
+        const root = document.documentElement;
+
+        if (colors.primaryColor) root.style.setProperty('--primary-color', colors.primaryColor);
+        if (colors.primaryLight) root.style.setProperty('--primary-light', colors.primaryLight);
+        if (colors.primaryDark) root.style.setProperty('--primary-dark', colors.primaryDark);
+        if (colors.sidebarBg) root.style.setProperty('--sidebar-bg', colors.sidebarBg);
+        if (colors.ganttBg) root.style.setProperty('--gantt-bg', colors.ganttBg);
+        if (colors.headerBgStart) root.style.setProperty('--header-bg-start', colors.headerBgStart);
+        if (colors.headerBgEnd) root.style.setProperty('--header-bg-end', colors.headerBgEnd);
+        if (colors.headerText) root.style.setProperty('--header-text', colors.headerText);
+        if (colors.btnPrimaryBg) root.style.setProperty('--btn-primary-bg', colors.btnPrimaryBg);
+        if (colors.btnPrimaryText) root.style.setProperty('--btn-primary-text', colors.btnPrimaryText);
+    }
+
+    saveColorSettings(colors) {
+        chrome.storage.local.set({ colorSettings: colors });
+        this.applyColorSettings(colors);
+    }
+
+    resetColorSettings() {
+        const defaultColors = {
+            primaryColor: '#F5AFAF',
+            primaryLight: '#F9DFDF',
+            primaryDark: '#C67C7C',
+            sidebarBg: '#FFFFFF',
+            ganttBg: '#FFFFFF',
+            headerBgStart: '#F9DFDF',
+            headerBgEnd: '#F5AFAF',
+            headerText: '#4A2C2A',
+            btnPrimaryBg: '#FFFFFF',
+            btnPrimaryText: '#4A2C2A'  // 改用深色以提高對比度
+        };
+        this.saveColorSettings(defaultColors);
     }
 
     // ===== 數據管理 =====
@@ -121,6 +170,9 @@ class GanttApp {
                         <span>📅</span>
                         <input type="date" class="date-picker" value="${dateStr}" id="viewDatePicker">
                     </div>
+                    <button class="btn btn-secondary" id="exportExcelBtn">📥 Excel</button>
+                    <button class="btn btn-secondary" id="exportCSVBtn">📊 CSV</button>
+                    <button class="btn btn-secondary" id="colorSettingsBtn">🎨 配色</button>
                     <button class="btn btn-secondary" id="showShortcutsBtn">⌨️ 快捷鍵</button>
                     <button class="btn btn-primary" id="addTaskBtn">+ 新增任務</button>
                 </div>
@@ -270,10 +322,21 @@ class GanttApp {
         const darkerColor = this.darkenColor(projectColor, 20);
         const gradient = `linear-gradient(135deg, ${projectColor} 0%, ${darkerColor} 100%)`;
 
+        // 格式化日期時間顯示
+        const formatDateTime = (date, time) => {
+            const d = new Date(date);
+            const dateStr = `${d.getFullYear()}/${(d.getMonth() + 1).toString().padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
+            return time ? `${dateStr} ${time}` : dateStr;
+        };
+
         return `
             <div class="task-bar-container">
                 <div class="task-bar ${isSelected ? 'selected' : ''}"
                      data-task-id="${task.id}"
+                     data-task-name="${this.escapeHtml(task.name)}"
+                     data-task-start="${formatDateTime(task.startDate, task.startTime)}"
+                     data-task-end="${formatDateTime(task.endDate, task.endTime)}"
+                     data-task-notes="${this.escapeHtml(task.notes || '')}"
                      style="left: ${pos.left}px; width: ${pos.width}px; background: ${gradient};">
                     <div class="task-bar-content">${this.escapeHtml(task.name)}</div>
                 </div>
@@ -364,6 +427,24 @@ class GanttApp {
             });
         }
 
+        // 匯出 Excel 按鈕
+        const exportExcelBtn = document.getElementById('exportExcelBtn');
+        if (exportExcelBtn) {
+            exportExcelBtn.addEventListener('click', () => this.exportToExcel());
+        }
+
+        // 匯出 CSV 按鈕
+        const exportCSVBtn = document.getElementById('exportCSVBtn');
+        if (exportCSVBtn) {
+            exportCSVBtn.addEventListener('click', () => this.exportToCSV());
+        }
+
+        // 顏色設定按鈕
+        const colorSettingsBtn = document.getElementById('colorSettingsBtn');
+        if (colorSettingsBtn) {
+            colorSettingsBtn.addEventListener('click', () => this.showColorSettingsModal());
+        }
+
         // 快捷鍵按鈕
         const shortcutsBtn = document.getElementById('showShortcutsBtn');
         if (shortcutsBtn) {
@@ -403,10 +484,87 @@ class GanttApp {
                 this.render();
                 this.attachEventListeners();
             });
+
+            // Hover 提示視窗
+            bar.addEventListener('mouseenter', (e) => {
+                this.showTaskTooltip(e, bar);
+            });
+
+            bar.addEventListener('mouseleave', () => {
+                this.hideTaskTooltip();
+            });
         });
 
         // 鍵盤快捷鍵
         this.attachKeyboardListeners();
+    }
+
+    showTaskTooltip(event, bar) {
+        // 移除舊的 tooltip（如果存在）
+        this.hideTaskTooltip();
+
+        // 創建 tooltip 元素
+        const tooltip = document.createElement('div');
+        tooltip.id = 'task-tooltip';
+        tooltip.className = 'task-tooltip';
+
+        // 取得任務資料
+        const taskName = bar.dataset.taskName;
+        const taskStart = bar.dataset.taskStart;
+        const taskEnd = bar.dataset.taskEnd;
+        const taskNotes = bar.dataset.taskNotes;
+
+        // 建立 tooltip 內容
+        tooltip.innerHTML = `
+            <div class="tooltip-row">
+                <strong>📋 任務名稱：</strong>${taskName}
+            </div>
+            <div class="tooltip-row">
+                <strong>📅 起始：</strong>${taskStart}
+            </div>
+            <div class="tooltip-row">
+                <strong>🏁 截止：</strong>${taskEnd}
+            </div>
+            ${taskNotes ? `
+                <div class="tooltip-row tooltip-notes">
+                    <strong>📝 備註：</strong>
+                    <div class="notes-content">${taskNotes}</div>
+                </div>
+            ` : ''}
+        `;
+
+        // 添加到 body
+        document.body.appendChild(tooltip);
+
+        // 定位 tooltip（在滑鼠上方）
+        const rect = bar.getBoundingClientRect();
+        const tooltipRect = tooltip.getBoundingClientRect();
+
+        let left = rect.left + (rect.width / 2) - (tooltipRect.width / 2);
+        let top = rect.top - tooltipRect.height - 10;
+
+        // 防止 tooltip 超出視窗邊界
+        if (left < 10) left = 10;
+        if (left + tooltipRect.width > window.innerWidth - 10) {
+            left = window.innerWidth - tooltipRect.width - 10;
+        }
+        if (top < 10) {
+            // 如果上方空間不足，顯示在下方
+            top = rect.bottom + 10;
+        }
+
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${top}px`;
+
+        // 添加淡入效果
+        setTimeout(() => tooltip.classList.add('show'), 10);
+    }
+
+    hideTaskTooltip() {
+        const tooltip = document.getElementById('task-tooltip');
+        if (tooltip) {
+            tooltip.remove();
+        }
     }
 
     attachKeyboardListeners() {
@@ -473,7 +631,7 @@ class GanttApp {
             document.removeEventListener('mousemove', handleMouseMove);
             document.removeEventListener('mouseup', handleMouseUp);
 
-            // 保存最終位置
+            // 儲存最終位置
             if (this.newDates && this.draggedTask) {
                 this.updateTask(this.draggedTask.id, {
                     startDate: this.newDates.startDate,
@@ -513,7 +671,7 @@ class GanttApp {
         const newEndDate = new Date(newStartDate);
         newEndDate.setDate(newEndDate.getDate() + duration);
 
-        // 儲存新日期，但不立即保存到資料庫
+        // 儲存新日期，但不立即儲存到資料庫
         this.newDates = {
             startDate: newStartDate.toISOString().split('T')[0],
             endDate: newEndDate.toISOString().split('T')[0]
@@ -538,9 +696,12 @@ class GanttApp {
             id: 'task-' + Date.now(),
             name: taskData.name,
             startDate: taskData.startDate,
+            startTime: taskData.startTime,
             endDate: taskData.endDate,
+            endTime: taskData.endTime,
             status: taskData.status || 'not-started',
             priority: taskData.priority || 'medium',
+            notes: taskData.notes || '',
             order: project.tasks.length
         };
 
@@ -619,6 +780,160 @@ class GanttApp {
         this.saveData();
         this.render();
         this.attachEventListeners();
+    }
+
+    // ===== 匯出功能 =====
+    exportToExcel() {
+        const project = this.getCurrentProject();
+        if (!project || !project.tasks || project.tasks.length === 0) {
+            alert('目前專案沒有任務可以匯出');
+            return;
+        }
+
+        // 準備 Excel 資料
+        const excelData = [];
+
+        // 表頭
+        excelData.push([
+            '任務名稱',
+            '開始日期',
+            '開始時間',
+            '截止日期',
+            '截止時間',
+            '優先級',
+            '狀態'
+        ]);
+
+        // 任務資料
+        project.tasks.forEach(task => {
+            const priorityMap = {
+                'high': '高',
+                'medium': '中',
+                'low': '低'
+            };
+
+            const statusMap = {
+                'not-started': '未開始',
+                'in-progress': '進行中',
+                'completed': '已完成'
+            };
+
+            excelData.push([
+                task.name,
+                task.startDate || '',
+                task.startTime || '',
+                task.endDate || '',
+                task.endTime || '',
+                priorityMap[task.priority] || task.priority,
+                statusMap[task.status] || task.status
+            ]);
+        });
+
+        // 使用 SheetJS 創建工作簿
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.aoa_to_sheet(excelData);
+
+        // 設定欄位寬度
+        ws['!cols'] = [
+            { wch: 30 }, // 任務名稱
+            { wch: 12 }, // 開始日期
+            { wch: 10 }, // 開始時間
+            { wch: 12 }, // 截止日期
+            { wch: 10 }, // 截止時間
+            { wch: 8 },  // 優先級
+            { wch: 10 }  // 狀態
+        ];
+
+        // 將工作表添加到工作簿
+        XLSX.utils.book_append_sheet(wb, ws, project.name);
+
+        // 生成檔案名稱（使用專案名稱和當前日期）
+        const today = new Date();
+        const dateStr = today.toISOString().split('T')[0];
+        const fileName = `${project.name}_${dateStr}.xlsx`;
+
+        // 下載檔案
+        XLSX.writeFile(wb, fileName);
+    }
+
+    exportToCSV() {
+        const project = this.getCurrentProject();
+        if (!project || !project.tasks || project.tasks.length === 0) {
+            alert('目前專案沒有任務可以匯出');
+            return;
+        }
+
+        // 準備 CSV 資料
+        const csvRows = [];
+
+        // 表頭
+        csvRows.push([
+            '任務名稱',
+            '開始日期',
+            '開始時間',
+            '截止日期',
+            '截止時間',
+            '優先級',
+            '狀態'
+        ]);
+
+        // 任務資料
+        project.tasks.forEach(task => {
+            const priorityMap = {
+                'high': '高',
+                'medium': '中',
+                'low': '低'
+            };
+
+            const statusMap = {
+                'not-started': '未開始',
+                'in-progress': '進行中',
+                'completed': '已完成'
+            };
+
+            csvRows.push([
+                task.name,
+                task.startDate || '',
+                task.startTime || '',
+                task.endDate || '',
+                task.endTime || '',
+                priorityMap[task.priority] || task.priority,
+                statusMap[task.status] || task.status
+            ]);
+        });
+
+        // 將資料轉換為 CSV 格式
+        const csvContent = csvRows.map(row => {
+            return row.map(cell => {
+                // 處理包含逗號、引號或換行的欄位
+                const cellStr = String(cell);
+                if (cellStr.includes(',') || cellStr.includes('"') || cellStr.includes('\n')) {
+                    return '"' + cellStr.replace(/"/g, '""') + '"';
+                }
+                return cellStr;
+            }).join(',');
+        }).join('\n');
+
+        // 加入 BOM 以支援 UTF-8 編碼（讓 Excel 和 Google Sheets 正確顯示中文）
+        const BOM = '\uFEFF';
+        const csvWithBOM = BOM + csvContent;
+
+        // 建立 Blob 並下載
+        const blob = new Blob([csvWithBOM], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(blob);
+
+        // 生成檔案名稱
+        const today = new Date();
+        const dateStr = today.toISOString().split('T')[0];
+        const fileName = `${project.name}_${dateStr}.csv`;
+
+        link.setAttribute('href', url);
+        link.setAttribute('download', fileName);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
     }
 
     // ===== 時間處理輔助函數 =====
@@ -740,9 +1055,17 @@ class GanttApp {
                                 <option value="low" ${task?.priority === 'low' ? 'selected' : ''}>低</option>
                             </select>
                         </div>
+                        <div class="form-group">
+                            <label class="form-label">備註</label>
+                            <textarea class="form-input" id="taskNotes"
+                                      placeholder="輸入任務備註..."
+                                      rows="3"
+                                      maxlength="500"
+                                      style="resize: vertical; min-height: 80px;">${task?.notes || ''}</textarea>
+                        </div>
                         <div class="modal-actions">
                             <button type="button" class="btn btn-secondary" id="cancelTask">取消</button>
-                            <button type="submit" class="btn btn-primary">${task ? '保存' : '新增'}</button>
+                            <button type="submit" class="btn btn-primary">${task ? '儲存' : '新增'}</button>
                         </div>
                     </form>
                 </div>
@@ -778,7 +1101,8 @@ class GanttApp {
                 endDate: document.getElementById('taskEndDate').value,
                 endTime: endTime24,
                 status: 'not-started',
-                priority: document.getElementById('taskPriority').value
+                priority: document.getElementById('taskPriority').value,
+                notes: document.getElementById('taskNotes').value.trim()
             };
 
             if (!formData.name) {
@@ -826,13 +1150,29 @@ class GanttApp {
                         </div>
                         <div class="form-group">
                             <label class="form-label">項目顏色</label>
-                            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px;">
                                 ${['#F5AFAF', '#F9DFDF', '#FBEFEF', '#F59E0B', '#10B981', '#EF4444'].map(color => `
                                     <div class="color-option" data-color="${color}"
                                          style="width: 40px; height: 40px; border-radius: 8px; background: ${color};
                                                 cursor: pointer; border: ${project?.color === color || (!project && color === '#F5AFAF') ? '3px solid #1F2937' : '2px solid #E5E7EB'}">
                                     </div>
                                 `).join('')}
+                            </div>
+                            <div style="display: flex; gap: 10px; align-items: stretch;">
+                                <input type="color" class="form-input" id="projectColorPicker"
+                                       value="${project ? project.color : '#F5AFAF'}"
+                                       style="height: 50px; width: 80px; flex-shrink: 0;">
+                                <input type="text" class="form-input color-code-input" id="projectColorCode"
+                                       value="${project ? project.color.toUpperCase() : '#F5AFAF'}"
+                                       placeholder="#000000" maxlength="7"
+                                       style="height: 50px; flex: 1; font-family: monospace; text-transform: uppercase;">
+                                <button type="button" class="btn-eyedropper" id="projectColorEyedropper"
+                                        style="padding: 10px; border: 1px solid #D1D5DB; background: white;
+                                               border-radius: 8px; cursor: pointer; transition: all 0.2s;
+                                               height: 50px; min-width: 50px; display: flex; align-items: center; justify-content: center;"
+                                        title="使用吸管工具選取顏色">
+                                    <img src="icons/svgviewer-output.svg" alt="吸管" style="width: 20px; height: 20px; opacity: 0.7;">
+                                </button>
                             </div>
                             <input type="hidden" id="projectColor" value="${project ? project.color : '#F5AFAF'}">
                         </div>
@@ -842,22 +1182,104 @@ class GanttApp {
                                         style="background: #FEE2E2; color: #DC2626;">刪除項目</button>
                             ` : ''}
                             <button type="button" class="btn btn-secondary" id="cancelProject">取消</button>
-                            <button type="submit" class="btn btn-primary">${project ? '保存' : '新增'}</button>
+                            <button type="submit" class="btn btn-primary">${project ? '儲存' : '新增'}</button>
                         </div>
                     </form>
                 </div>
             </div>
         `;
 
-        // 顏色選擇
+        // 顏色選擇（預設色塊）
         document.querySelectorAll('.color-option').forEach(option => {
             option.addEventListener('click', () => {
+                const color = option.dataset.color;
                 document.querySelectorAll('.color-option').forEach(o => {
                     o.style.border = '2px solid #E5E7EB';
                 });
                 option.style.border = '3px solid #1F2937';
-                document.getElementById('projectColor').value = option.dataset.color;
+                document.getElementById('projectColor').value = color;
+                document.getElementById('projectColorPicker').value = color;
+                document.getElementById('projectColorCode').value = color.toUpperCase();
             });
+        });
+
+        // 顏色選擇器和色碼輸入框同步
+        const colorPicker = document.getElementById('projectColorPicker');
+        const colorCode = document.getElementById('projectColorCode');
+        const projectColorHidden = document.getElementById('projectColor');
+
+        // 顏色選擇器改變時
+        colorPicker.addEventListener('input', () => {
+            const color = colorPicker.value;
+            colorCode.value = color.toUpperCase();
+            projectColorHidden.value = color;
+            updatePresetSelection(color);
+        });
+
+        // 色碼輸入框改變時
+        colorCode.addEventListener('input', () => {
+            let value = colorCode.value.trim();
+            // 自動添加 # 號
+            if (value && !value.startsWith('#')) {
+                value = '#' + value;
+                colorCode.value = value;
+            }
+            // 驗證色碼格式
+            if (/^#[0-9A-Fa-f]{6}$/.test(value)) {
+                colorPicker.value = value;
+                projectColorHidden.value = value;
+                updatePresetSelection(value);
+            }
+        });
+
+        // 失焦時驗證
+        colorCode.addEventListener('blur', () => {
+            let value = colorCode.value.trim();
+            if (!value.startsWith('#')) {
+                value = '#' + value;
+            }
+            if (!/^#[0-9A-Fa-f]{6}$/.test(value)) {
+                colorCode.value = colorPicker.value.toUpperCase();
+            } else {
+                colorCode.value = value.toUpperCase();
+            }
+        });
+
+        // 更新預設色塊選中狀態
+        function updatePresetSelection(color) {
+            document.querySelectorAll('.color-option').forEach(option => {
+                if (option.dataset.color.toUpperCase() === color.toUpperCase()) {
+                    option.style.border = '3px solid #1F2937';
+                } else {
+                    option.style.border = '2px solid #E5E7EB';
+                }
+            });
+        }
+
+        // 吸管工具
+        const eyedropperBtn = document.getElementById('projectColorEyedropper');
+        eyedropperBtn.addEventListener('click', async () => {
+            const color = await this.pickColorWithEyeDropper();
+            if (color) {
+                colorPicker.value = color;
+                colorCode.value = color.toUpperCase();
+                projectColorHidden.value = color;
+                updatePresetSelection(color);
+            }
+        });
+
+        // 吸管按鈕 Hover 效果
+        eyedropperBtn.addEventListener('mouseenter', () => {
+            eyedropperBtn.style.background = '#F3F4F6';
+            eyedropperBtn.style.transform = 'scale(1.05)';
+            const img = eyedropperBtn.querySelector('img');
+            if (img) img.style.opacity = '1';
+        });
+        eyedropperBtn.addEventListener('mouseleave', () => {
+            eyedropperBtn.style.background = 'white';
+            eyedropperBtn.style.transform = 'scale(1)';
+            const img = eyedropperBtn.querySelector('img');
+            if (img) img.style.opacity = '0.7';
         });
 
         document.getElementById('closeModal').addEventListener('click', () => this.closeModal());
@@ -898,6 +1320,278 @@ class GanttApp {
         });
 
         document.getElementById('projectName').focus();
+    }
+
+    showColorSettingsModal() {
+        const modal = document.getElementById('modal-container');
+
+        // 獲取當前顏色設定和自動配色設定
+        const root = document.documentElement;
+        const getCurrentColor = (varName) => {
+            return getComputedStyle(root).getPropertyValue(varName).trim() || '';
+        };
+
+        // 從 storage 獲取自動配色設定
+        chrome.storage.local.get(['autoColorScheme'], (result) => {
+            const autoColorEnabled = result.autoColorScheme || false;
+            this.renderColorSettingsModal(getCurrentColor, autoColorEnabled);
+        });
+    }
+
+    renderColorSettingsModal(getCurrentColor, autoColorEnabled) {
+        const modal = document.getElementById('modal-container');
+
+        // 建立顏色選擇器 HTML（包含吸管按鈕和色碼輸入框）
+        const createColorPicker = (id, label, defaultValue) => `
+            <div class="form-group">
+                <label class="form-label">${label}</label>
+                <div style="display: flex; gap: 10px; align-items: stretch;">
+                    <input type="color" class="form-input" id="${id}"
+                           value="${defaultValue}" style="height: 50px; width: 80px; flex-shrink: 0;">
+                    <input type="text" class="form-input color-code-input" id="${id}-code"
+                           value="${defaultValue}" placeholder="#000000" maxlength="7"
+                           style="height: 50px; flex: 1; font-family: monospace; text-transform: uppercase;">
+                    <button type="button" class="btn-eyedropper" data-target="${id}"
+                            style="padding: 10px; border: 1px solid #D1D5DB; background: white;
+                                   border-radius: 8px; cursor: pointer; transition: all 0.2s;
+                                   height: 50px; min-width: 50px; display: flex; align-items: center; justify-content: center;"
+                            title="使用吸管工具選取顏色">
+                        <img src="icons/svgviewer-output.svg" alt="吸管" style="width: 20px; height: 20px; opacity: 0.7;">
+                    </button>
+                </div>
+            </div>
+        `;
+
+        modal.innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal" style="min-width: 500px; max-width: 600px;">
+                    <div class="modal-header">
+                        <h2 class="modal-title">🎨 顏色設定</h2>
+                        <button class="modal-close" id="closeModal">×</button>
+                    </div>
+                    <div style="max-height: 500px; overflow-y: auto; padding-right: 10px;">
+                        <div class="form-group" style="background: #F9FAFB; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                            <label style="display: flex; align-items: center; cursor: pointer; font-size: 14px; color: #374151;">
+                                <input type="checkbox" id="autoColorScheme" ${autoColorEnabled ? 'checked' : ''}
+                                       style="margin-right: 10px; width: 18px; height: 18px; cursor: pointer;">
+                                <span style="font-weight: 600;">啟用自動配色</span>
+                            </label>
+                            <p style="margin: 8px 0 0 28px; font-size: 12px; color: #6B7280;">
+                                當您更改任一顏色時，系統將自動運用色環理論生成協調的配色方案
+                            </p>
+                        </div>
+                        ${createColorPicker('headerBgStart', 'Header 背景色（起始）', getCurrentColor('--header-bg-start'))}
+                        ${createColorPicker('headerBgEnd', 'Header 背景色（結束）', getCurrentColor('--header-bg-end'))}
+                        ${createColorPicker('headerText', 'Header 文字顏色', getCurrentColor('--header-text'))}
+                        ${createColorPicker('btnPrimaryBg', '按鈕背景色', getCurrentColor('--btn-primary-bg'))}
+                        ${createColorPicker('btnPrimaryText', '按鈕文字顏色', getCurrentColor('--btn-primary-text'))}
+                        ${createColorPicker('sidebarBg', '側邊欄背景色', getCurrentColor('--sidebar-bg'))}
+                        ${createColorPicker('ganttBg', '甘特圖背景色', getCurrentColor('--gantt-bg'))}
+                    </div>
+                    <div class="modal-actions">
+                        <button type="button" class="btn" id="resetColors"
+                                style="background: #FEE2E2; color: #DC2626;">重置為預設</button>
+                        <button type="button" class="btn btn-secondary" id="cancelColors">取消</button>
+                        <button type="button" class="btn btn-primary" id="saveColors">儲存</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        document.getElementById('closeModal').addEventListener('click', () => this.closeModal());
+        document.getElementById('cancelColors').addEventListener('click', () => this.closeModal());
+
+        // 追蹤最後修改的顏色
+        let lastChangedColor = getCurrentColor('--header-bg-end');
+        // 防止自動配色觸發循環的標記
+        let isApplyingAutoColor = false;
+
+        // 綁定顏色選擇器和色碼輸入框的同步
+        const syncColorInputs = (colorInputId) => {
+            const colorInput = document.getElementById(colorInputId);
+            const codeInput = document.getElementById(colorInputId + '-code');
+
+            // 顏色選擇器改變時更新色碼輸入框
+            colorInput.addEventListener('input', () => {
+                codeInput.value = colorInput.value.toUpperCase();
+                // 記錄最後修改的顏色
+                lastChangedColor = colorInput.value;
+
+                // 如果自動配色已啟用且不在自動配色過程中，立即觸發配色生成
+                const autoCheckbox = document.getElementById('autoColorScheme');
+                if (!isApplyingAutoColor && autoCheckbox && autoCheckbox.checked && /^#[0-9A-Fa-f]{6}$/.test(lastChangedColor)) {
+                    applyAutoColorScheme(lastChangedColor);
+                }
+            });
+
+            // 色碼輸入框改變時更新顏色選擇器
+            codeInput.addEventListener('input', () => {
+                let value = codeInput.value.trim();
+                // 自動添加 # 號
+                if (value && !value.startsWith('#')) {
+                    value = '#' + value;
+                    codeInput.value = value;
+                }
+                // 驗證色碼格式
+                if (/^#[0-9A-Fa-f]{6}$/.test(value)) {
+                    colorInput.value = value;
+                    // 記錄最後修改的顏色
+                    lastChangedColor = value;
+
+                    // 如果自動配色已啟用且不在自動配色過程中，立即觸發配色生成
+                    const autoCheckbox = document.getElementById('autoColorScheme');
+                    if (!isApplyingAutoColor && autoCheckbox && autoCheckbox.checked) {
+                        applyAutoColorScheme(value);
+                    }
+                }
+            });
+
+            // 失焦時驗證並修正
+            codeInput.addEventListener('blur', () => {
+                let value = codeInput.value.trim();
+                if (!value.startsWith('#')) {
+                    value = '#' + value;
+                }
+                if (!/^#[0-9A-Fa-f]{6}$/.test(value)) {
+                    // 如果格式不正確，恢復為顏色選擇器的值
+                    codeInput.value = colorInput.value.toUpperCase();
+                } else {
+                    codeInput.value = value.toUpperCase();
+                }
+            });
+        };
+
+        // 為所有顏色選擇器綁定同步
+        ['headerBgStart', 'headerBgEnd', 'headerText', 'btnPrimaryBg', 'btnPrimaryText', 'sidebarBg', 'ganttBg'].forEach(id => {
+            syncColorInputs(id);
+        });
+
+        // 自動配色邏輯
+        const applyAutoColorScheme = (baseColor) => {
+            // 設置標記，防止觸發循環
+            isApplyingAutoColor = true;
+
+            const scheme = this.generateColorScheme(baseColor);
+
+            // 更新所有顏色選擇器
+            const updateColorInput = (id, value) => {
+                const input = document.getElementById(id);
+                const codeInput = document.getElementById(id + '-code');
+                if (input && codeInput) {
+                    input.value = value;
+                    codeInput.value = value.toUpperCase();
+                }
+            };
+
+            updateColorInput('headerBgStart', scheme.headerBgStart);
+            updateColorInput('headerBgEnd', scheme.headerBgEnd);
+            updateColorInput('headerText', scheme.headerText);
+            updateColorInput('btnPrimaryBg', scheme.btnPrimaryBg);
+            updateColorInput('btnPrimaryText', scheme.btnPrimaryText);
+            // 不更新 sidebarBg 和 ganttBg，保留用戶手動設定的值
+
+            // 清除標記
+            isApplyingAutoColor = false;
+        };
+
+        // 監聽自動配色勾選框的變化
+        const autoCheckbox = document.getElementById('autoColorScheme');
+        autoCheckbox.addEventListener('change', () => {
+            if (autoCheckbox.checked) {
+                // 當勾選時，使用最後修改的顏色作為基準生成配色方案
+                if (/^#[0-9A-Fa-f]{6}$/.test(lastChangedColor)) {
+                    applyAutoColorScheme(lastChangedColor);
+                }
+            }
+        });
+
+        // 綁定所有吸管按鈕
+        document.querySelectorAll('.btn-eyedropper').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const targetId = btn.getAttribute('data-target');
+                const color = await this.pickColorWithEyeDropper();
+                if (color) {
+                    const colorInput = document.getElementById(targetId);
+                    const codeInput = document.getElementById(targetId + '-code');
+                    colorInput.value = color;
+                    codeInput.value = color.toUpperCase();
+
+                    // 手動觸發 input 事件以啟動自動配色
+                    const event = new Event('input', { bubbles: true });
+                    colorInput.dispatchEvent(event);
+                }
+            });
+
+            // Hover 效果
+            btn.addEventListener('mouseenter', () => {
+                btn.style.background = '#F3F4F6';
+                btn.style.transform = 'scale(1.05)';
+                const img = btn.querySelector('img');
+                if (img) img.style.opacity = '1';
+            });
+            btn.addEventListener('mouseleave', () => {
+                btn.style.background = 'white';
+                btn.style.transform = 'scale(1)';
+                const img = btn.querySelector('img');
+                if (img) img.style.opacity = '0.7';
+            });
+        });
+
+        document.getElementById('resetColors').addEventListener('click', () => {
+            if (confirm('確定要重置為預設顏色嗎？')) {
+                this.resetColorSettings();
+                this.closeModal();
+            }
+        });
+
+        document.getElementById('saveColors').addEventListener('click', () => {
+            // 使用 headerBgEnd 作為主題色的基礎
+            const baseColor = document.getElementById('headerBgEnd').value;
+            const colors = {
+                primaryColor: baseColor,
+                primaryLight: this.lightenColor(baseColor, 20),
+                primaryDark: this.darkenColor(baseColor, 20),
+                headerBgStart: document.getElementById('headerBgStart').value,
+                headerBgEnd: baseColor,
+                headerText: document.getElementById('headerText').value,
+                btnPrimaryBg: document.getElementById('btnPrimaryBg').value,
+                btnPrimaryText: document.getElementById('btnPrimaryText').value,
+                sidebarBg: document.getElementById('sidebarBg').value,
+                ganttBg: document.getElementById('ganttBg').value
+            };
+            this.saveColorSettings(colors);
+
+            // 儲存自動配色設定
+            const autoColorEnabled = document.getElementById('autoColorScheme').checked;
+            chrome.storage.local.set({ autoColorScheme: autoColorEnabled });
+
+            this.closeModal();
+        });
+
+        document.querySelector('.modal-overlay').addEventListener('click', (e) => {
+            if (e.target.classList.contains('modal-overlay')) this.closeModal();
+        });
+    }
+
+    // 使用 EyeDropper API 選取顏色
+    async pickColorWithEyeDropper() {
+        // 檢查瀏覽器是否支援 EyeDropper API
+        if (!window.EyeDropper) {
+            alert('您的瀏覽器不支援吸管工具功能。\n請使用 Chrome 95+ 或其他支援 EyeDropper API 的瀏覽器。');
+            return null;
+        }
+
+        try {
+            const eyeDropper = new EyeDropper();
+            const result = await eyeDropper.open();
+            return result.sRGBHex;
+        } catch (error) {
+            // 用戶取消選擇
+            if (error.name !== 'AbortError') {
+                console.error('吸管工具錯誤:', error);
+            }
+            return null;
+        }
     }
 
     showShortcutsModal() {
@@ -954,6 +1648,134 @@ class GanttApp {
         return div.innerHTML;
     }
 
+    // RGB 轉 HSL
+    rgbToHsl(r, g, b) {
+        r /= 255;
+        g /= 255;
+        b /= 255;
+
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        let h, s, l = (max + min) / 2;
+
+        if (max === min) {
+            h = s = 0;
+        } else {
+            const d = max - min;
+            s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+
+            switch (max) {
+                case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
+                case g: h = ((b - r) / d + 2) / 6; break;
+                case b: h = ((r - g) / d + 4) / 6; break;
+            }
+        }
+
+        return [h * 360, s * 100, l * 100];
+    }
+
+    // HSL 轉 RGB
+    hslToRgb(h, s, l) {
+        h /= 360;
+        s /= 100;
+        l /= 100;
+
+        let r, g, b;
+
+        if (s === 0) {
+            r = g = b = l;
+        } else {
+            const hue2rgb = (p, q, t) => {
+                if (t < 0) t += 1;
+                if (t > 1) t -= 1;
+                if (t < 1/6) return p + (q - p) * 6 * t;
+                if (t < 1/2) return q;
+                if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                return p;
+            };
+
+            const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+            const p = 2 * l - q;
+
+            r = hue2rgb(p, q, h + 1/3);
+            g = hue2rgb(p, q, h);
+            b = hue2rgb(p, q, h - 1/3);
+        }
+
+        return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+    }
+
+    // Hex 轉 RGB
+    hexToRgb(hex) {
+        const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+        return result ? {
+            r: parseInt(result[1], 16),
+            g: parseInt(result[2], 16),
+            b: parseInt(result[3], 16)
+        } : null;
+    }
+
+    // RGB 轉 Hex
+    rgbToHex(r, g, b) {
+        const toHex = (n) => {
+            const hex = Math.round(n).toString(16);
+            return hex.length === 1 ? '0' + hex : hex;
+        };
+        return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+    }
+
+    // 色環旋轉（返回新的 Hex 顏色）
+    rotateHue(hexColor, degrees) {
+        const rgb = this.hexToRgb(hexColor);
+        const [h, s, l] = this.rgbToHsl(rgb.r, rgb.g, rgb.b);
+        const newH = (h + degrees + 360) % 360;
+        const [r, g, b] = this.hslToRgb(newH, s, l);
+        return this.rgbToHex(r, g, b);
+    }
+
+    // 調整亮度
+    adjustLightness(hexColor, amount) {
+        const rgb = this.hexToRgb(hexColor);
+        const [h, s, l] = this.rgbToHsl(rgb.r, rgb.g, rgb.b);
+
+        let newL;
+        if (amount > 0) {
+            // 變亮：使用剩餘空間的比例，避免過亮變成白色
+            const remaining = 100 - l;
+            const percentage = Math.min(amount / 100, 0.8); // 最多使用 80% 的剩餘空間
+            newL = l + (remaining * percentage);
+        } else {
+            // 變暗：直接減少
+            newL = l + amount;
+        }
+
+        newL = Math.max(0, Math.min(100, newL));
+        const [r, g, b] = this.hslToRgb(h, s, newL);
+        return this.rgbToHex(r, g, b);
+    }
+
+    // 計算對比色（用於文字顏色）
+    getContrastColor(hexColor) {
+        const rgb = this.hexToRgb(hexColor);
+        // 使用 YIQ 公式計算亮度
+        const yiq = ((rgb.r * 299) + (rgb.g * 587) + (rgb.b * 114)) / 1000;
+        return yiq >= 128 ? '#000000' : '#FFFFFF';
+    }
+
+    // 生成環形配色方案
+    generateColorScheme(baseColor) {
+        // 使用類似色配色（色環上相鄰的顏色）
+        const btnBg = this.adjustLightness(baseColor, 40); // 很亮的版本
+        return {
+            headerBgStart: this.adjustLightness(this.rotateHue(baseColor, -15), 10), // 稍微往左旋轉，變亮
+            headerBgEnd: baseColor,
+            headerText: this.getContrastColor(baseColor),
+            btnPrimaryBg: btnBg,
+            btnPrimaryText: this.getContrastColor(btnBg) // 按鈕文字使用與按鈕背景對比的顏色
+            // 注意：不自動生成 sidebarBg 和 ganttBg，保留用戶手動設定的值
+        };
+    }
+
     // 將顏色變暗
     darkenColor(color, percent) {
         // 移除 # 符號
@@ -976,6 +1798,30 @@ class GanttApp {
         };
 
         return `#${toHex(darkenR)}${toHex(darkenG)}${toHex(darkenB)}`;
+    }
+
+    // 將顏色變亮
+    lightenColor(color, percent) {
+        // 移除 # 符號
+        const hex = color.replace('#', '');
+
+        // 轉換為 RGB
+        const r = parseInt(hex.substring(0, 2), 16);
+        const g = parseInt(hex.substring(2, 4), 16);
+        const b = parseInt(hex.substring(4, 6), 16);
+
+        // 增加亮度
+        const lightenR = Math.min(255, Math.floor(r + (255 - r) * (percent / 100)));
+        const lightenG = Math.min(255, Math.floor(g + (255 - g) * (percent / 100)));
+        const lightenB = Math.min(255, Math.floor(b + (255 - b) * (percent / 100)));
+
+        // 轉回十六進位
+        const toHex = (n) => {
+            const hex = n.toString(16);
+            return hex.length === 1 ? '0' + hex : hex;
+        };
+
+        return `#${toHex(lightenR)}${toHex(lightenG)}${toHex(lightenB)}`;
     }
 }
 

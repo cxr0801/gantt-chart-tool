@@ -1,3 +1,36 @@
+/* CSS 變數系統 - 可自訂顏色 */
+:root {
+    /* 主題色 */
+    --primary-color: #F5AFAF;
+    --primary-light: #F9DFDF;
+    --primary-dark: #C67C7C;
+
+    /* 背景色 */
+    --body-bg: #F5F5F5;
+    --sidebar-bg: #FFFFFF;
+    --gantt-bg: #FFFFFF;
+
+    /* Header */
+    --header-bg-start: #F9DFDF;
+    --header-bg-end: #F5AFAF;
+    --header-text: #4A2C2A;
+
+    /* 按鈕顏色 */
+    --btn-primary-bg: #FFFFFF;
+    --btn-primary-text: #4A2C2A;
+    --btn-secondary-bg: rgba(255, 255, 255, 0.2);
+    --btn-secondary-text: #FFFFFF;
+
+    /* 文字顏色 */
+    --text-primary: #1F2937;
+    --text-secondary: #6B7280;
+    --text-muted: #9CA3AF;
+
+    /* 邊框和分隔線 */
+    --border-color: #E5E7EB;
+    --border-light: #F3F4F6;
+}
+
 /* 全局樣式 */
 * {
     margin: 0;
@@ -7,7 +40,7 @@
 
 body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft JhengHei', sans-serif;
-    background: #F5F5F5;
+    background: var(--body-bg);
     overflow: hidden;
 }
 
@@ -20,8 +53,8 @@ body {
 
 /* 頂部欄 */
 .app-header {
-    background: linear-gradient(135deg, #F9DFDF 0%, #F5AFAF 100%);
-    color: #4A2C2A;
+    background: linear-gradient(135deg, var(--header-bg-start) 0%, var(--header-bg-end) 100%);
+    color: var(--header-text);
     padding: 15px 30px;
     display: flex;
     align-items: center;
@@ -46,7 +79,7 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #C67C7C;
+    color: var(--primary-dark);
 }
 
 .header-actions {
@@ -90,8 +123,8 @@ body {
 }
 
 .btn-primary {
-    background: white;
-    color: #C67C7C;
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
@@ -108,8 +141,8 @@ body {
 }
 
 .btn-secondary {
-    background: rgba(255, 255, 255, 0.2);
-    color: white;
+    background: var(--btn-secondary-bg);
+    color: var(--btn-primary-text);
     border: 1px solid rgba(255, 255, 255, 0.3);
 }
 
@@ -127,8 +160,8 @@ body {
 /* 左側欄 */
 .sidebar {
     width: 350px;
-    background: white;
-    border-right: 1px solid #E5E7EB;
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border-color);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -156,12 +189,17 @@ body {
     cursor: pointer;
 }
 
+.project-select:focus {
+    outline: none;
+    border-color: var(--primary-color);
+}
+
 .btn-icon {
     padding: 10px;
     border: none;
     border-radius: 8px;
-    background: #F3F4F6;
-    color: #F5AFAF;
+    background: var(--border-light);
+    color: var(--primary-color);
     cursor: pointer;
     font-size: 16px;
     display: flex;
@@ -209,7 +247,7 @@ body {
 
 .search-btn {
     padding: 10px 16px;
-    background: #F5AFAF;
+    background: var(--primary-color);
     color: white;
     border: none;
     border-radius: 8px;
@@ -221,7 +259,7 @@ body {
 }
 
 .search-btn:hover {
-    background: #5568D3;
+    background: var(--primary-dark);
     transform: translateY(-1px);
 }
 
@@ -265,12 +303,12 @@ body {
 }
 
 .task-row:hover {
-    border-color: #F5AFAF;
+    border-color: var(--primary-color);
     box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
 }
 
 .task-row.selected {
-    border-color: #F5AFAF;
+    border-color: var(--primary-color);
     background: #F0F5FF;
 }
 
@@ -346,7 +384,7 @@ body {
 /* 右側甘特圖區域 */
 .gantt-container {
     flex: 1;
-    background: white;
+    background: var(--gantt-bg);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -382,14 +420,14 @@ body {
 }
 
 .zoom-btn:hover {
-    border-color: #F5AFAF;
-    color: #F5AFAF;
+    border-color: var(--primary-color);
+    color: var(--primary-color);
 }
 
 .zoom-btn.active {
-    background: #F5AFAF;
+    background: var(--primary-color);
     color: white;
-    border-color: #F5AFAF;
+    border-color: var(--primary-color);
 }
 
 /* 甘特圖主體 */
@@ -519,6 +557,62 @@ body {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
+/* 任務提示視窗 */
+.task-tooltip {
+    position: fixed;
+    background: white;
+    border-radius: 8px;
+    padding: 12px 16px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+    z-index: 10000;
+    max-width: 400px;
+    min-width: 250px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+    border: 1px solid #E5E7EB;
+}
+
+.task-tooltip.show {
+    opacity: 1;
+}
+
+.tooltip-row {
+    margin-bottom: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #374151;
+}
+
+.tooltip-row:last-child {
+    margin-bottom: 0;
+}
+
+.tooltip-row strong {
+    color: #1F2937;
+    font-weight: 600;
+    margin-right: 4px;
+}
+
+.tooltip-notes {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #E5E7EB;
+}
+
+.notes-content {
+    margin-top: 4px;
+    padding: 8px;
+    background: #F9FAFB;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #6B7280;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    max-height: 120px;
+    overflow-y: auto;
+}
+
 /* 對話框 */
 .modal-overlay {
     position: fixed;
@@ -614,7 +708,8 @@ body {
 
 .form-input:focus {
     outline: none;
-    border-color: #F5AFAF;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(245, 175, 175, 0.1);
 }
 
 .form-select {
@@ -654,7 +749,7 @@ body {
 
 .time-select:focus {
     outline: none;
-    border-color: #F5AFAF;
+    border-color: var(--primary-color);
 }
 
 .form-row {
